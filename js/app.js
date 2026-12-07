@@ -39,8 +39,8 @@ async function requestAI(path, product, signal){
 }
 function setSearchBusy(busy){
   vendorResults.setAttribute('aria-busy',String(busy));
-  document.querySelector('#searchForm button').textContent=busy?'Searching?':'Search';
-  document.getElementById('retailerSearch').textContent=busy?'Searching?':'Search retailers';
+  document.querySelector('#searchForm button').textContent=busy?'Searching...':'Search';
+  document.getElementById('retailerSearch').textContent=busy?'Searching...':'Search retailers';
 }
 function cancelVendorSearch(){vendorSearchId++;vendorController?.abort();setSearchBusy(false);}
 function submitProductSearch(){
@@ -94,19 +94,14 @@ function showVendorResults(query, data, searchId){
   vendorResultsGrid.replaceChildren();
   document.getElementById('vendorResultsCount').textContent = sources.length ? `${sources.length} sourced listings` : '';
   const status=document.getElementById('vendorResultsStatus');
-  const summary=document.getElementById('vendorResultsSummary');
-  const summaryDetails=document.getElementById('vendorAiSummary');
-  summary.textContent=data.summary || '';
-  summaryDetails.hidden=!summary.textContent;
-  summaryDetails.open=true;
   if(!sources.length){
-    status.textContent=data.summary || 'No retailer listings with source pages were found. Try a more specific product name.';
+    status.textContent='No retailer products found. Try a more specific product name.';
     vendorResults.hidden = false;
-    grid.hidden = false;
+    grid.hidden = true;
+    emptyState.hidden=true;
     return;
   }
-  const sellerImageCount=sources.filter(source=>source.image).length;
-  status.textContent=`Found ${sources.length} source-linked retailer listings across ${new Set(sources.map(source=>new URL(source.url).hostname.replace(/^www\./,''))).size} sellers. ${sellerImageCount} seller pages provide product photos. Check each listing for exact brand, size, price, and availability.`;
+  status.textContent='';
   sources.forEach(source=>{
     const card=document.createElement('article');
     card.className='vendor-result-card';
@@ -117,16 +112,16 @@ function showVendorResults(query, data, searchId){
     const priceMatch=(source.excerpt || '').match(/\b(KES|KShs?|Ksh)\s*([\d,]+(?:\s*\.\s*\d{1,2})?)/i);
     const price=document.createElement('strong');
     price.className='vendor-result-price';
-    price.textContent=priceMatch ? `${priceMatch[1].toUpperCase()} ${priceMatch[2].replace(/\s+/g,'')}` : 'Price not stated in source excerpt';
-    const excerpt=document.createElement('p');
-    const sourceExcerpt=source.excerpt || 'Open the retailer listing to check the product and current price.';
-    excerpt.textContent=sourceExcerpt.length>240 ? `${sourceExcerpt.slice(0,237)}...` : sourceExcerpt;
+    price.textContent=priceMatch ? `${priceMatch[1].toUpperCase()} ${priceMatch[2].replace(/\s+/g,'')}` : 'Check price at retailer';
     const link=document.createElement('a');
     link.href=source.url;
     link.target='_blank';
     link.rel='noopener noreferrer';
     link.textContent='View retailer listing';
-    card.append(title,price,excerpt,link);
+    const seller=document.createElement('p');
+    seller.className='retailer';
+    seller.textContent=new URL(source.url).hostname.replace(/^www\./,'');
+    card.append(title,seller,price,link);
     vendorResultsGrid.appendChild(card);
   });
   document.getElementById('vendorResultsTitle').textContent=`Retailer offers for “${query}”`;
@@ -146,9 +141,7 @@ async function searchVendorListings(query){
   vendorResultsGrid.replaceChildren();
   document.getElementById('vendorResultsTitle').textContent=`Retailer offers for “${query}”`;
   document.getElementById('vendorResultsCount').textContent='';
-  document.getElementById('vendorResultsStatus').textContent='Searching Kenyan retailers with AI. This can take up to a minute?';
-  document.getElementById('vendorAiSummary').hidden=true;
-  document.getElementById('vendorResultsSummary').textContent='';
+  document.getElementById('vendorResultsStatus').textContent='Searching products...';
   grid.hidden=true;
   emptyState.hidden=true;
   const normalizedQuery=query.toLowerCase();
@@ -165,8 +158,6 @@ async function searchVendorListings(query){
     vendorResults.hidden=false;
     vendorResultsGrid.replaceChildren();
     document.getElementById('vendorResultsCount').textContent='';
-    document.getElementById('vendorAiSummary').hidden=true;
-    document.getElementById('vendorResultsSummary').textContent='';
     document.getElementById('vendorResultsStatus').textContent=error.message || 'Vendor search could not be completed. Please try again.';
     grid.hidden=false;
     emptyState.hidden=visibleProducts.length!==0;
@@ -202,7 +193,7 @@ function openComparison(id){
   document.getElementById('drawerContent').innerHTML=`
     <div class="ai-hero"><img src="${p.image}" alt=""><div><div class="retailer">BEST OFFER · ${p.store}</div><h3>${p.name}</h3><div class="rating"><span class="stars">★★★★★</span><strong>${p.rating}</strong></div><div><span class="price">${money(p.price)}</span><span class="old-price">${money(p.oldPrice)}</span></div></div></div>
     <div class="sentiment"><div><strong>${p.sentiment}</strong><span>sample review sentiment</span></div><div><strong>${p.savings}%</strong><span>below list price</span></div><div><strong>${p.rating}/5</strong><span>sample rating</span></div></div>
-    <div class="analysis-box vendor-search"><h3>More vendors &amp; current prices</h3><p>Search the web for retailer offers for this product. Prices and stock can change; confirm them with the retailer.</p><button class="compare-btn" id="findVendorOffers">Find vendor offers online</button><p class="search-note">AI web search may incur OpenRouter charges.</p><div id="vendorOfferResults" aria-live="polite"></div></div>
+    <div class="analysis-box vendor-search"><h3>More vendors &amp; current prices</h3><p>Search the web for retailer offers for this product. Prices and stock can change; confirm them with the retailer.</p><button class="compare-btn" id="findVendorOffers">Find vendor offers online</button><div id="vendorOfferResults" aria-live="polite"></div></div>
     <div class="analysis-box"><h3>AI buying advice</h3><p id="aiSummary" aria-live="polite">Preparing advice?</p></div>
     <button class="compare-btn" id="generateAiSummary">Generate AI advice</button>
     <div class="analysis-box"><h3>What buyers love</h3><ul>${p.pros.map(x=>`<li>${x}</li>`).join('')}</ul></div>
@@ -224,10 +215,6 @@ async function findVendorOffers(product){
   try{
     const data=await requestAI('/api/ai/offers',product);
     results.replaceChildren();
-    const summary=document.createElement('p');
-    summary.className='vendor-summary';
-    summary.textContent=data.summary || 'No comparison summary was returned.';
-    results.appendChild(summary);
     if(data.sources && data.sources.length){
       const heading=document.createElement('h4');
       heading.textContent='Sources and retailer listings';
@@ -243,9 +230,6 @@ async function findVendorOffers(product){
         link.rel='noopener noreferrer';
         link.textContent=source.title || new URL(source.url).hostname;
         card.appendChild(link);
-        const excerpt=document.createElement('p');
-        excerpt.textContent=source.excerpt || source.url;
-        card.appendChild(excerpt);
         results.appendChild(card);
       });
     }else{
