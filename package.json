@@ -1,0 +1,19 @@
+{
+  "name": "pricewise-ke",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Kenyan supermarket and online price comparison frontend and API",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js",
+    "build": "node scripts/build.cjs",
+    "preview": "npm run build && wrangler dev",
+    "deploy": "npm run build && wrangler deploy"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "devDependencies": {
+    "wrangler": "^4.171.0"
+  }
+}

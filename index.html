@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Pricewise compares prices and reviews across trusted online stores." />
+  <title>Pricewise — Smarter shopping starts here</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600&family=Fraunces:opsz,wght@9..144,500;9..144,600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <a class="skip-link" href="#products">Skip to products</a>
+  <header class="site-header">
+    <a class="brand" href="#" aria-label="Pricewise home">
+      <span class="brand-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.5h16l-1.8 10H5.8L4 7.5Zm2.5 0L7 4h10l.5 3.5M9 12h6"/></svg></span>
+      <span>Pricewise</span>
+    </a>
+    <nav aria-label="Main navigation">
+      <a href="#products">Browse Kenya</a>
+      <button class="nav-button" id="watchlistBtn">Watchlist <span class="count" id="watchCount">0</span></button>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="hero-orb orb-one"></div>
+      <div class="hero-orb orb-two"></div>
+      <div class="hero-layout">
+        <div class="hero-content">
+          <div><p class="eyebrow">SHOP SMARTER IN KENYA</p><h1>Find your next buy.<br><em>Make every shilling count.</em></h1><p>Explore products, compare your shortlist, and search Kenyan retailer listings in one place.</p></div>
+        </div>
+        <div class="hero-tools">
+          <form class="search" id="searchForm">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m16 16 4 4"/></svg>
+            <input id="searchInput" type="search" placeholder="What are you looking for?" aria-label="Search products" />
+            <button type="submit">Search</button>
+          </form>
+          <div class="popular"><span>Popular:</span><button data-search="headphones">Headphones</button><button data-search="coffee">Coffee maker</button><button data-search="watch">Smart watches</button></div>
+        </div>
+      </div>
+
+      <div class="hero-carousel" aria-label="Featured shopping highlights">
+        <div class="carousel-track">
+          <figure class="slide active"><img src="https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=1200&q=80&sat=-100" alt="Monochrome smart watch" /><figcaption>Smarter choices</figcaption></figure>
+          <figure class="slide"><img src="https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=1200&q=80&sat=-100" alt="Monochrome headphones" /><figcaption>Compare &amp; save</figcaption></figure>
+          <figure class="slide"><img src="https://images.unsplash.com/photo-1556740749-887f6717d7e4?auto=format&fit=crop&w=1200&q=80&sat=-100" alt="Monochrome supermarket shopping" /><figcaption>Everyday value</figcaption></figure>
+          <figure class="slide"><img src="https://images.unsplash.com/photo-1495474472287-4d71bcdd2085?auto=format&fit=crop&w=1200&q=80&sat=-100" alt="Monochrome kitchen product" /><figcaption>Better finds</figcaption></figure>
+          <figure class="slide"><img src="https://images.unsplash.com/photo-1586201375761-83865001e31c?auto=format&fit=crop&w=1200&q=80&sat=-100" alt="Monochrome groceries" /><figcaption>Prices compared</figcaption></figure>
+        </div>
+        <div class="carousel-dots" aria-label="Carousel navigation">
+          <button class="dot active" aria-label="Go to slide 1" data-slide="0"></button>
+          <button class="dot" aria-label="Go to slide 2" data-slide="1"></button>
+          <button class="dot" aria-label="Go to slide 3" data-slide="2"></button>
+          <button class="dot" aria-label="Go to slide 4" data-slide="3"></button>
+          <button class="dot" aria-label="Go to slide 5" data-slide="4"></button>
+        </div>
+      </div>
+    </section>
+
+    <section class="market" id="products">
+      <div class="section-heading">
+        <div><p class="kicker">TODAY'S BEST FINDS</p><h2>Smart picks, better value</h2></div>
+        <div class="market-controls">
+          <label class="sort-label">Market
+            <select id="channelSelect"><option value="all">All prices</option><option value="online">Online stores</option><option value="supermarket">Supermarkets</option></select>
+          </label>
+          <label class="sort-label">Sort by
+            <select id="sortSelect"><option value="recommended">Recommended</option><option value="price-low">Lowest price</option><option value="rating">Highest rated</option><option value="savings">Biggest savings</option></select>
+          </label>
+        </div>
+      </div>
+      <div class="trust-row" aria-label="Catalog information"><span><strong>Kenyan</strong> retailer discovery</span><span><strong>Saved</strong> on this device</span><span><strong>Demo</strong> catalog prices</span></div>
+      <p class="catalog-note">Catalog prices, ratings and savings are sample data, not verified offers. Live retailer searches run only when you choose Search retailers.</p>
+      <div class="discovery-tools">
+        <label>Category<select id="categorySelect"><option value="all">All categories</option></select></label>
+        <label>Maximum price (KES)<input id="maxPrice" type="number" min="0" step="1" placeholder="Any budget"></label>
+        <label class="check-filter"><input id="dealsOnly" type="checkbox"> Savings of 15% or more</label>
+        <button id="resetFilters" type="button">Reset filters</button>
+        <button id="retailerSearch" type="button">Search retailers</button>
+      </div>
+      <div class="results-toolbar"><p id="resultCount" role="status"></p><button id="savedFilter" type="button" aria-pressed="false">Show saved only</button></div>
+      <section class="vendor-results" id="vendorResults" aria-live="polite" hidden>
+        <div class="vendor-results-heading"><div><p class="kicker">LIVE WEB SEARCH</p><h3 id="vendorResultsTitle">Retailer offers</h3></div><span class="vendor-results-count" id="vendorResultsCount"></span></div>
+        <p class="vendor-results-status" id="vendorResultsStatus"></p>
+        <details class="vendor-ai-summary" id="vendorAiSummary" hidden><summary>AI comparison notes</summary><p id="vendorResultsSummary"></p></details>
+        <div class="vendor-grid" id="vendorResultsGrid"></div>
+        <p class="vendor-results-note">Search results may include different brands or sizes. Prices and stock can change; confirm details with the retailer. Web search may incur OpenRouter charges.</p>
+      </section>
+      <div class="product-grid" id="productGrid"></div>
+      <div class="empty-state" id="emptyState" hidden>
+        <div>⌕</div><h3>No matching products</h3><p>Try another search or browse all products.</p><button id="clearSearch">Clear search</button>
+      </div>
+    </section>
+
+    <section class="insight-band">
+      <div class="insight-icon"><svg viewBox="0 0 24 24"><path d="M12 3 14.5 8.5 20 11l-5.5 2.5L12 19l-2.5-5.5L4 11l5.5-2.5L12 3Z"/></svg></div>
+      <div><p class="kicker">SMARTER RECOMMENDATIONS</p><h2>We read between the ratings.</h2></div>
+      <p>We bring review sentiment, feature feedback, and price history together to help you find what is genuinely worth buying.</p>
+      <button id="aiDemoBtn">See how it works <span>→</span></button>
+    </section>
+  </main>
+
+  <div class="compare-tray" id="compareTray" hidden><span id="compareCount"></span><button id="compareSelected">Compare products</button><button id="clearComparison">Clear</button></div>
+  <aside class="drawer" id="compareDrawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle" aria-hidden="true" inert>
+    <div class="drawer-head"><div><p class="kicker">PRODUCT INSIGHTS</p><h2 id="drawerTitle">Comparison</h2></div><button id="closeDrawer" aria-label="Close comparison">×</button></div>
+    <div id="drawerContent" class="drawer-content"></div>
+  </aside>
+  <div class="overlay" id="overlay"></div>
+
+  <footer><a class="brand" href="#"><span class="brand-mark">✓</span><span>Pricewise</span></a><p>Compare smarter. Spend better across Kenya.</p><span>Demo comparison data · Prices may vary</span></footer>
+  <script src="js/app.js"></script>
+</body>
+</html>
