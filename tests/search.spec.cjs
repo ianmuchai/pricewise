@@ -1,11 +1,11 @@
 const { test, expect } = require('@playwright/test');
-test.beforeEach(async({page})=>{await page.route('**/api/search?**',route=>route.fulfill({json:{sources:[]}}));});
+test.beforeEach(async({page})=>{await page.route('**/api/products',route=>route.fulfill({json:offers}));await page.route('**/api/search?**',route=>route.fulfill({json:{sources:[]}}));});
 const offers={summary:'Compare storage and warranty before buying.',sources:[{title:'Samsung Galaxy A16 128GB',url:'https://avechi.co.ke/product/samsung-galaxy-a16-4g/',excerpt:'Samsung Galaxy A16 KES 20,999',image:'https://avechi.co.ke/source-product.jpg'}]};
 test('main search finds a product outside the sample catalog',async({page})=>{
  let requested;
  await page.route('**/source-product.jpg',route=>route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>'}));
  await page.route('**/api/ai/offers',async route=>{requested=route.request().postDataJSON();await route.fulfill({json:offers});});
- await page.goto('/');await expect(page.locator('#productGrid .card')).toHaveCount(6);
+ await page.goto('/');await expect(page.locator('.vendor-result-card')).toHaveCount(1);
  await page.getByRole('combobox', {name:'Search products'}).fill('Samsung Galaxy A16');
  await page.getByRole('combobox', {name:'Search products'}).press('Enter');
  await expect(page.getByRole('link',{name:'View retailer listing'})).toBeVisible();
@@ -24,12 +24,12 @@ test('loading is visible and clearing search cancels stale results',async({page}
  await expect(page.locator('#emptyState')).toBeHidden();
  await page.getByRole('combobox', {name:'Search products'}).fill('');finish();
  await expect(page.locator('#vendorResults')).toBeHidden();
- await expect(page.locator('#productGrid .card')).toHaveCount(6);
+ await expect(page.locator('.vendor-result-card')).toHaveCount(0);
 });
 test('opening insights generates AI advice and reports failures clearly',async({page})=>{
  let requests=0;
  await page.route('**/api/ai/summary',async route=>{requests++;await route.fulfill(requests===1?{json:{summary:'AI advice: compare warranty and comfort.'}}:{status:503,json:{error:'AI is temporarily unavailable. Please try again.'}});});
- await page.goto('/');await page.locator('[data-compare]').first().click();
+ await page.goto('/');await page.getByRole('button',{name:'View product advice'}).first().click();
  await expect(page.locator('#aiSummary')).toHaveText('AI advice: compare warranty and comfort.');expect(requests).toBe(1);
  await page.locator('#generateAiSummary').click();await expect(page.locator('#aiSummary')).toContainText('temporarily unavailable');await expect(page.locator('#generateAiSummary')).toBeEnabled();
 });
@@ -46,7 +46,7 @@ test('no sourced products does not fall back to generated comparison notes',asyn
  await page.goto('/');await page.getByRole('combobox', {name:'Search products'}).fill('Unavailable product');await page.locator('#searchForm button').click();
  await expect(page.locator('#vendorResultsStatus')).toHaveText('No retailer products found. Try a more specific product name.');
  await expect(page.locator('#vendorResults')).not.toContainText('AI-generated notes');
- await expect(page.locator('#productGrid')).toBeHidden();
+ await expect(page.locator('#productGrid')).toHaveCount(0);
 });
 
 test('typing finds real source products with photos without submitting or calling AI',async({page})=>{
@@ -58,7 +58,7 @@ test('typing finds real source products with photos without submitting or callin
  await input.fill('Sam');await input.fill('Sams');await input.fill('Samsung');
  await expect(page.locator('#searchSuggestions').getByRole('option')).toHaveCount(1);
  expect(searches).toBe(1);
- await expect(page.locator('#productGrid')).toBeHidden();
+ await expect(page.locator('#productGrid')).toHaveCount(0);
  await expect(page.locator('#vendorResultsGrid .vendor-image img')).toHaveAttribute('src',offers.sources[0].image);
  await expect(page.locator('#vendorResultsGrid .vendor-result-price')).toContainText('20,999');
  await input.press('ArrowDown');await expect(input).toHaveAttribute('aria-activedescendant','suggestion-0');
@@ -81,4 +81,32 @@ test('mobile suggestion menu fits within the viewport',async({page})=>{
  await page.goto('/');await page.locator('#searchInput').fill('Samsung');await page.locator('#searchSuggestions .suggestion-row').first().waitFor();
  const size=await page.evaluate(()=>({content:document.documentElement.scrollWidth,viewport:innerWidth}));expect(size.content).toBeLessThanOrEqual(size.viewport);
  const menu=await page.locator('#suggestionsPanel').boundingBox();expect(menu.x).toBeGreaterThanOrEqual(0);expect(menu.x+menu.width).toBeLessThanOrEqual(size.viewport);
+});
+
+test('sorts actual results by price and rating with missing values last',async({page})=>{
+ const sources=[
+  {title:'Unpriced item',url:'https://avechi.co.ke/product/unknown',price:null,rating:null},
+  {title:'Budget item',url:'https://avechi.co.ke/product/budget',price:100,rating:4.2,reviewCount:12},
+  {title:'Best rated item',url:'https://avechi.co.ke/product/rated',price:300,rating:4.9,reviewCount:5},
+  {title:'Popular item',url:'https://avechi.co.ke/product/popular',price:200,rating:4.5,reviewCount:40}
+ ].map(source=>({...source,currency:'KES',retailer:'Avechi'}));
+ await page.route('**/api/products',route=>route.fulfill({json:{sources}}));
+ await page.goto('/');await expect(page.locator('.vendor-result-card')).toHaveCount(4);
+ const titles=()=>page.locator('.vendor-result-card h4').allTextContents();
+ await page.locator('#sortSelect').selectOption('price-low');expect(await titles()).toEqual(['Budget item','Popular item','Best rated item','Unpriced item']);
+ await page.locator('#sortSelect').selectOption('price-high');expect(await titles()).toEqual(['Best rated item','Popular item','Budget item','Unpriced item']);
+ await page.locator('#sortSelect').selectOption('rating');expect(await titles()).toEqual(['Best rated item','Popular item','Budget item','Unpriced item']);
+ await page.locator('#sortSelect').selectOption('reviews');expect((await titles())[0]).toBe('Popular item');
+ await page.locator('#maxPrice').fill('150');expect(await titles()).toEqual(['Budget item']);
+ await page.locator('#resetFilters').click();await expect(page.locator('.vendor-result-card')).toHaveCount(4);
+ await expect(page.locator('.source-rating').last()).toHaveText('4.5/5 - 40 customer reviews');
+ await expect(page.locator('body')).not.toContainText('sample data');await expect(page.locator('body')).not.toContainText('Demo comparison');
+});
+test('saves and compares real source products',async({page})=>{
+ const sources=[offers.sources[0],{title:'Second retailer product',url:'https://greenspoon.co.ke/product/second',price:100,currency:'KES',rating:4,reviewCount:10}];
+ await page.route('**/api/products',route=>route.fulfill({json:{sources}}));await page.goto('/');
+ await page.getByRole('button',{name:'Save product'}).first().click();await expect(page.locator('#watchCount')).toHaveText('1');
+ await page.locator('.shortlist input').nth(0).check();await page.locator('.shortlist input').nth(1).check();await page.locator('#compareSelected').click();
+ await expect(page.locator('#drawerContent')).toContainText('Second retailer product');await expect(page.locator('#drawerContent')).toContainText('Customer rating');
+ await page.locator('#closeDrawer').click();await page.reload();await page.locator('#watchlistBtn').click();await expect(page.locator('.vendor-result-card')).toHaveCount(1);
 });

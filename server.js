@@ -20,20 +20,6 @@ if (require.main === module && fs.existsSync(envFile)) {
   });
 }
 
-const supermarkets = [
-  { id: 101, channel:'supermarket', name:'Fresh Milk 500ml', category:'groceries', store:'Naivas', location:'Nairobi CBD', price:68, oldPrice:72, rating:4.6, reviews:184, image:'https://images.unsplash.com/photo-1550583724-b2692b85b150?auto=format&fit=crop&w=700&q=85', badge:'In-store price', savings:6, pros:['Consistent freshness','Widely available'], cons:['Prices can vary by branch'], sentiment:'92% positive' },
-  { id: 102, channel:'supermarket', name:'White Bread 400g', category:'groceries', store:'Quickmart', location:'Westlands', price:75, oldPrice:80, rating:4.4, reviews:96, image:'https://images.unsplash.com/photo-1509440159596-0249088772ff?auto=format&fit=crop&w=700&q=85', badge:'Branch offer', savings:6, pros:['Freshly baked','Good everyday value'], cons:['Check branch stock'], sentiment:'88% positive' },
-  { id: 103, channel:'supermarket', name:'Brown Rice 2kg', category:'groceries', store:'Carrefour Kenya', location:'Two Rivers', price:330, oldPrice:365, rating:4.5, reviews:122, image:'https://images.unsplash.com/photo-1586201375761-83865001e31c?auto=format&fit=crop&w=700&q=85', badge:'Best supermarket value', savings:10, pros:['Good portion size','Reliable quality'], cons:['Availability may differ'], sentiment:'90% positive' }
-];
-
-const online = [
-  { id:1, channel:'online', name:'Sony WH-1000XM5 Wireless Headphones', category:'headphones', image:'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=700&q=85', price:42700, oldPrice:51900, rating:4.8, reviews:2841, store:'Phone Place Kenya', badge:'AI top pick', savings:18, pros:['Exceptional noise cancellation','Clear call quality','Premium comfort'], cons:['Touch controls take practice'], sentiment:'94% positive' },
-  { id:2, channel:'online', name:'AeroPress Go Travel Coffee Maker', category:'coffee', image:'https://images.unsplash.com/photo-1495474472287-4d71bcdd2085?auto=format&fit=crop&w=700&q=85', price:4150, oldPrice:5190, rating:4.7, reviews:1936, store:'Jumia Kenya', badge:'Best value', savings:20, pros:['Fast, clean brewing','Compact and durable','Easy to maintain'], cons:['Produces one serving at a time'], sentiment:'91% positive' },
-  { id:3, channel:'online', name:'Apple Watch SE 2nd Generation', category:'watch', image:'https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=700&q=85', price:24570, oldPrice:32370, rating:4.6, reviews:4122, store:'iStore Kenya', badge:'Limited offer', savings:24, pros:['Reliable fitness tracking','Excellent iPhone integration','Bright Retina display'], cons:['No always-on display'], sentiment:'89% positive' }
-];
-
-const products = [...online, ...supermarkets];
-
 function json(res, status, body){
   res.writeHead(status, {'Content-Type':'application/json; charset=utf-8', 'Cache-Control':'no-store'});
   res.end(JSON.stringify(body));
@@ -168,11 +154,11 @@ const server = http.createServer(async (req,res)=>{
     catch{return json(res,503,{error:'Product suggestions are temporarily unavailable. Please use Search to try more retailers.'});}
   }
   if(req.method === 'GET' && url.pathname === '/api/products'){
-    const query=(url.searchParams.get('q')||'').trim().toLowerCase();
-    const channel=url.searchParams.get('channel');
-    const filtered=products.filter(p=>(!query || `${p.name} ${p.category} ${p.store}`.toLowerCase().includes(query)) && (!channel || channel==='all' || p.channel===channel));
-    return json(res,200,{products:filtered,source:'demo',updatedAt:new Date().toISOString()});
+    const query=(url.searchParams.get('q')||'').trim();
+    try{return json(res,200,await searchRetailers(query,{browse:!query}));}
+    catch{return json(res,503,{error:'Products could not be loaded. Please search for a product to try again.'});}
   }
+
   if(req.method === 'POST' && url.pathname === '/api/ai/offers'){
     const apiKey=process.env.OPENROUTER_API_KEY;
     if(!apiKey) return json(res,503,{error:'AI service is not configured. Please try again later.'});
@@ -275,7 +261,7 @@ const server = http.createServer(async (req,res)=>{
         body:JSON.stringify({
           model:process.env.OPENROUTER_MODEL || 'openai/gpt-4o-mini',
           messages:[
-            {role:'system',content:'You are a Kenya shopping advisor. Give three concise paragraphs. The supplied catalog prices and review statistics are sample data, not verified reviews or offers. Explicitly describe them as sample data. Do not invent review consensus, price history, stock, warranties, or delivery. Distinguish general product advice from supplied facts. Recommend confirming current details with the retailer.'},
+            {role:'system',content:'You are a Kenya shopping advisor. Give three concise paragraphs. The supplied product details come from a retailer. Use only supplied facts; do not imply that a rating is an independent quality assessment. Do not invent review consensus, price history, stock, warranties, or delivery. Distinguish general product advice from supplied facts. Recommend confirming current details with the retailer.'},
             {role:'user',content:'Analyze this Kenyan-market product and its supplied reviews: ' + JSON.stringify(body.product) + '. Cover value, review sentiment, and Kenyan buyer advice.'}
           ],
           max_tokens:600,

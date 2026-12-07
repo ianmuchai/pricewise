@@ -31,26 +31,31 @@ async function fetchRetailer(retailer,query){
    const minor=Number(product.prices?.currency_minor_unit);
    const raw=product.prices?.price;
    const price=typeof raw==='string'&&/^\d+$/.test(raw)&&Number.isInteger(minor)&&minor>=0&&minor<=4?Number(raw)/10**minor:null;
-   return [{title,url:link,image,thumbnail:httpsURL(images[0]?.thumbnail,retailer.origin)||image,price,currency:product.prices?.currency_code||null,retailer:retailer.name,excerpt:'',source:'retailer-feed'}];
+   const reviewCount=Number(product.review_count || product.rating_count || 0);
+   const average=Number(product.average_rating);
+   const rating=Number.isFinite(average)&&average>0&&average<=5&&Number.isInteger(reviewCount)&&reviewCount>0?average:null;
+   return [{rating,reviewCount:rating===null?0:reviewCount,title,url:link,image,thumbnail:httpsURL(images[0]?.thumbnail,retailer.origin)||image,price,currency:product.prices?.currency_code||null,retailer:retailer.name,excerpt:'',source:'retailer-feed'}];
  });
 }
-async function searchRetailers(query){
+async function searchRetailers(query, {browse=false}={}){
  const key=query.trim().toLowerCase().replace(/\s+/g,' ').slice(0,120);
- if(key.length<3)return {sources:[],retailersChecked:0,unavailableRetailers:0};
- const saved=cache.get(key);
+ if(key.length<3&&!browse)return {sources:[],retailersChecked:0,unavailableRetailers:0};
+ const cacheKey=browse?'__browse__':key;
+ const saved=cache.get(cacheKey);
  if(saved&&saved.expires>Date.now())return saved.data;
- if(pending.has(key))return pending.get(key);
+ if(pending.has(cacheKey))return pending.get(cacheKey);
  const task=(async()=>{
   const results=await Promise.allSettled(retailers.map(retailer=>fetchRetailer(retailer,key)));
-  const sources=results.flatMap(result=>result.status==='fulfilled'?result.value:[]);
+  const lists=results.filter(result=>result.status==='fulfilled').map(result=>result.value);
+  const sources=[];for(let i=0;i<12;i++)for(const list of lists)if(list[i])sources.push(list[i]);
   const distinct=[...new Map(sources.map(source=>[source.url,source])).values()];
   distinct.sort((a,b)=>Number(Boolean(b.image))-Number(Boolean(a.image)) || Number(b.title.toLowerCase().startsWith(key))-Number(a.title.toLowerCase().startsWith(key)));
   const data={sources:distinct.slice(0,24),retailersChecked:results.filter(r=>r.status==='fulfilled').length,unavailableRetailers:results.filter(r=>r.status==='rejected').length};
   if(cache.size>=150)cache.delete(cache.keys().next().value);
-  cache.set(key,{data,expires:Date.now()+(data.unavailableRetailers?30000:300000)});
+  cache.set(cacheKey,{data,expires:Date.now()+(data.unavailableRetailers?30000:300000)});
   return data;
  })();
- pending.set(key,task);
- try{return await task;}finally{pending.delete(key);}
+ pending.set(cacheKey,task);
+ try{return await task;}finally{pending.delete(cacheKey);}
 }
 module.exports={searchRetailers,decodeText,matchesQuery};
