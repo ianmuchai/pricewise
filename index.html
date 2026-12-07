@@ -32,11 +32,14 @@
           <div><p class="eyebrow">SHOP SMARTER IN KENYA</p><h1>Find your next buy.<br><em>Make every shilling count.</em></h1><p>Explore products, compare your shortlist, and search Kenyan retailer listings in one place.</p></div>
         </div>
         <div class="hero-tools">
+          <div class="search-wrap">
           <form class="search" id="searchForm">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m16 16 4 4"/></svg>
-            <input id="searchInput" type="search" placeholder="Search any product, e.g. Samsung Galaxy A16" maxlength="200" aria-label="Search products" />
+            <input id="searchInput" type="search" placeholder="Search any product, e.g. Samsung Galaxy A16" maxlength="120" aria-label="Search products" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="searchSuggestions" autocomplete="off" />
             <button type="submit">Search</button>
           </form>
+          <div class="search-suggestions" id="suggestionsPanel" hidden><p id="suggestionStatus" role="status"></p><div id="searchSuggestions" role="listbox" aria-label="Product suggestions"></div><button id="searchAllSuggestions" type="button">Search all retailers</button></div>
+          </div>
           <div class="popular"><span>Popular:</span><button data-search="headphones">Headphones</button><button data-search="coffee">Coffee maker</button><button data-search="watch">Smart watches</button></div>
         </div>
       </div>
@@ -109,6 +112,6 @@
   <div class="overlay" id="overlay"></div>
 
   <footer><a class="brand" href="#"><span class="brand-mark">✓</span><span>Pricewise</span></a><p>Compare smarter. Spend better across Kenya.</p><span>Demo comparison data · Prices may vary</span></footer>
-  <script src="js/app.js?v=20261207-products3"></script>
+  <script src="js/app.js?v=20261207-typeahead4"></script>
 </body>
 </html>

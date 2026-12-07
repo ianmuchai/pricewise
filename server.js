@@ -1,6 +1,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const {searchRetailers}=require('./retailer-search.cjs');
 
 const PORT = Number(process.env.PORT || 8080);
 const root = typeof __dirname === 'string' ? __dirname : '/';
@@ -94,10 +95,10 @@ async function retailerProductImage(pageUrl){
     const reader=response.body.getReader();
     const chunks=[];
     let length=0;
-    while(length<65536){
+    while(length<524288){
       const {done,value}=await reader.read();
       if(done) break;
-      const chunk=value.subarray(0,65536-length);
+      const chunk=value.subarray(0,524288-length);
       chunks.push(chunk);
       length+=chunk.length;
       if(chunk.length<value.length) break;
@@ -137,7 +138,7 @@ async function retailerProductImage(pageUrl){
       }
     }
     const pageProductId=parsedUrl.pathname.match(/\/p\/(\d+)(?:\/|$)/)?.[1];
-    const isProductOgPage=openGraphType==='product';
+    const isProductOgPage=openGraphType==='product' || /\/(?:product|products|listing)\/[^/]+/.test(parsedUrl.pathname) || /\.html$/.test(parsedUrl.pathname);
     const candidates=[...productImageCandidates];
     if(isProductOgPage || (pageProductId && openGraphImageCandidates.some(image=>image.includes(pageProductId)))){
       candidates.push(...openGraphImageCandidates);
@@ -160,6 +161,12 @@ async function retailerProductImage(pageUrl){
 
 const server = http.createServer(async (req,res)=>{
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  if(req.method === 'GET' && url.pathname === '/api/search'){
+    const query=(url.searchParams.get('q')||'').trim();
+    if(query.length>120)return json(res,400,{error:'Please use a shorter product name.'});
+    try{return json(res,200,await searchRetailers(query));}
+    catch{return json(res,503,{error:'Product suggestions are temporarily unavailable. Please use Search to try more retailers.'});}
+  }
   if(req.method === 'GET' && url.pathname === '/api/products'){
     const query=(url.searchParams.get('q')||'').trim().toLowerCase();
     const channel=url.searchParams.get('channel');

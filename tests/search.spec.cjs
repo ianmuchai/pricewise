@@ -1,12 +1,13 @@
 const { test, expect } = require('@playwright/test');
+test.beforeEach(async({page})=>{await page.route('**/api/search?**',route=>route.fulfill({json:{sources:[]}}));});
 const offers={summary:'Compare storage and warranty before buying.',sources:[{title:'Samsung Galaxy A16 128GB',url:'https://avechi.co.ke/product/samsung-galaxy-a16-4g/',excerpt:'Samsung Galaxy A16 KES 20,999',image:'https://avechi.co.ke/source-product.jpg'}]};
 test('main search finds a product outside the sample catalog',async({page})=>{
  let requested;
  await page.route('**/source-product.jpg',route=>route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>'}));
  await page.route('**/api/ai/offers',async route=>{requested=route.request().postDataJSON();await route.fulfill({json:offers});});
  await page.goto('/');await expect(page.locator('#productGrid .card')).toHaveCount(6);
- await page.getByRole('searchbox').fill('Samsung Galaxy A16');
- await page.getByRole('searchbox').press('Enter');
+ await page.getByRole('combobox', {name:'Search products'}).fill('Samsung Galaxy A16');
+ await page.getByRole('combobox', {name:'Search products'}).press('Enter');
  await expect(page.getByRole('link',{name:'View retailer listing'})).toBeVisible();
  expect(requested.product.name).toBe('Samsung Galaxy A16');
  await expect(page.locator('#vendorAiSummary')).toHaveCount(0);
@@ -18,10 +19,10 @@ test('main search finds a product outside the sample catalog',async({page})=>{
 test('loading is visible and clearing search cancels stale results',async({page})=>{
  let finish;
  await page.route('**/api/ai/offers',async route=>{await new Promise(resolve=>finish=resolve);await route.fulfill({json:offers}).catch(()=>{});});
- await page.goto('/');await page.getByRole('searchbox').fill('Samsung');await page.locator('#searchForm button').click();
+ await page.goto('/');await page.getByRole('combobox', {name:'Search products'}).fill('Samsung');await page.locator('#searchForm button').click();
  await expect(page.locator('#vendorResults')).toHaveAttribute('aria-busy','true');
  await expect(page.locator('#emptyState')).toBeHidden();
- await page.getByRole('searchbox').fill('');finish();
+ await page.getByRole('combobox', {name:'Search products'}).fill('');finish();
  await expect(page.locator('#vendorResults')).toBeHidden();
  await expect(page.locator('#productGrid .card')).toHaveCount(6);
 });
@@ -35,15 +36,41 @@ test('opening insights generates AI advice and reports failures clearly',async({
 test('search errors allow retry without leaving a loading state',async({page})=>{
  let requests=0;
  await page.route('**/api/ai/offers',async route=>{requests++;await route.fulfill(requests===1?{status:502,json:{error:'Retailer search is temporarily unavailable. Try again.'}}:{json:offers});});
- await page.goto('/');await page.getByRole('searchbox').fill('Samsung');await page.locator('#searchForm button').click();
+ await page.goto('/');await page.getByRole('combobox', {name:'Search products'}).fill('Samsung');await page.locator('#searchForm button').click();
  await expect(page.locator('#vendorResultsStatus')).toContainText('temporarily unavailable');await expect(page.locator('#vendorResults')).toHaveAttribute('aria-busy','false');
  await page.locator('#retailerSearch').click();await expect(page.getByRole('link',{name:'View retailer listing'})).toBeVisible();
 });
 
 test('no sourced products does not fall back to generated comparison notes',async({page})=>{
  await page.route('**/api/ai/offers',route=>route.fulfill({json:{summary:'AI-generated notes that should not be displayed',sources:[]}}));
- await page.goto('/');await page.getByRole('searchbox').fill('Unavailable product');await page.locator('#searchForm button').click();
+ await page.goto('/');await page.getByRole('combobox', {name:'Search products'}).fill('Unavailable product');await page.locator('#searchForm button').click();
  await expect(page.locator('#vendorResultsStatus')).toHaveText('No retailer products found. Try a more specific product name.');
  await expect(page.locator('#vendorResults')).not.toContainText('AI-generated notes');
  await expect(page.locator('#productGrid')).toBeHidden();
+});
+
+test('typing finds real source products with photos without submitting or calling AI',async({page})=>{
+ let searches=0;
+ await page.route('**/api/ai/offers',()=>{throw new Error('Typing must not trigger AI web search');});
+ await page.route('**/source-product.jpg',route=>route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>'}));
+ await page.route('**/api/search?**',async route=>{searches++;await route.fulfill({json:{sources:offers.sources.map(source=>({...source,price:20999,currency:'KES',retailer:'Avechi'}))}});});
+ await page.goto('/');const input=page.getByRole('combobox',{name:'Search products'});
+ await input.fill('Sam');await input.fill('Sams');await input.fill('Samsung');
+ await expect(page.locator('#searchSuggestions').getByRole('option')).toHaveCount(1);
+ expect(searches).toBe(1);
+ await expect(page.locator('#productGrid')).toBeHidden();
+ await expect(page.locator('#vendorResultsGrid .vendor-image img')).toHaveAttribute('src',offers.sources[0].image);
+ await expect(page.locator('#vendorResultsGrid .vendor-result-price')).toContainText('20,999');
+ await input.press('ArrowDown');await expect(input).toHaveAttribute('aria-activedescendant','suggestion-0');
+ await input.press('Enter');await expect(page.locator('#suggestionsPanel')).toBeHidden();
+ await expect(input).toHaveValue(offers.sources[0].title);
+ await expect(page.locator('.vendor-result-card')).toHaveCount(1);
+});
+test('clearing input cancels suggestions and does not display an old response',async({page})=>{
+ let finish;
+ await page.route('**/api/search?**',async route=>{await new Promise(resolve=>finish=resolve);await route.fulfill({json:{sources:offers.sources}}).catch(()=>{});});
+ await page.goto('/');const input=page.getByRole('combobox',{name:'Search products'});await input.fill('Samsung');
+ await expect(page.locator('#suggestionStatus')).toHaveText('Finding products...');await input.fill('');finish();
+ await expect(page.locator('#suggestionsPanel')).toBeHidden();await expect(input).toHaveAttribute('aria-expanded','false');
+ await expect(page.locator('#vendorResults')).toBeHidden();
 });

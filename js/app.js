@@ -24,6 +24,79 @@ function openDrawer(){lastFocus=document.activeElement;const drawer=document.get
 let visibleProducts = [...products];
 let vendorSearchId = 0;
 let vendorController;
+const sourceSearchCache=new Map();
+let suggestionTimer, suggestionController, suggestionVersion=0, activeSuggestion=-1;
+let suggestionProducts=[];
+const suggestionsPanel=document.getElementById('suggestionsPanel');
+const suggestionsList=document.getElementById('searchSuggestions');
+function closeSuggestions(){
+  clearTimeout(suggestionTimer);suggestionController?.abort();suggestionVersion++;suggestionProducts=[];
+  suggestionsPanel.hidden=true;searchInput.setAttribute('aria-expanded','false');searchInput.removeAttribute('aria-activedescendant');activeSuggestion=-1;
+}
+async function fetchSourceProducts(query,signal){
+  const key=query.toLowerCase().trim();
+  const cached=sourceSearchCache.get(key);
+  if(cached&&cached.expires>Date.now())return cached.data;
+  const response=await fetch('/api/search?q='+encodeURIComponent(query),{signal:AbortSignal.any([signal,AbortSignal.timeout(7500)])});
+  if(!response.ok)throw new Error('Suggestions unavailable');
+  const data=await response.json();
+  if(!Array.isArray(data.sources))throw new Error('Invalid suggestions');
+  if(sourceSearchCache.size>=40)sourceSearchCache.delete(sourceSearchCache.keys().next().value);
+  sourceSearchCache.set(key,{data,expires:Date.now()+60000});
+  return data;
+}
+function chooseSuggestion(source){
+  searchInput.value=source.title;closeSuggestions();cancelVendorSearch();
+  showVendorResults(source.title,{sources:[source]},vendorSearchId);
+  document.getElementById('products').scrollIntoView({behavior:'smooth'});
+}
+function renderSuggestions(sources,query){
+  suggestionProducts=sources.slice(0,6);activeSuggestion=-1;
+  suggestionsList.replaceChildren();searchInput.removeAttribute('aria-activedescendant');
+  document.getElementById('suggestionStatus').textContent=sources.length?'Product suggestions':'No suggestions yet. Search all retailers for more results.';
+  document.getElementById('searchAllSuggestions').textContent=`Search all retailers for "${query}"`;
+  suggestionProducts.forEach((source,index)=>{
+    const row=document.createElement('button');row.type='button';row.className='suggestion-row';row.id='suggestion-'+index;row.setAttribute('role','option');row.setAttribute('aria-selected','false');row.tabIndex=-1;
+    row.appendChild(createVendorImage({image:source.thumbnail||source.image},source.title));
+    const details=document.createElement('span');const title=document.createElement('strong');title.textContent=source.title;
+    const seller=document.createElement('small');seller.textContent=(source.retailer||new URL(source.url).hostname)+(Number.isFinite(source.price)&&source.currency==='KES'?' ? '+money(source.price):'');
+    details.append(title,seller);row.appendChild(details);row.addEventListener('click',()=>chooseSuggestion(source));suggestionsList.appendChild(row);
+  });
+  suggestionsPanel.hidden=false;searchInput.setAttribute('aria-expanded','true');
+}
+function scheduleSuggestions(){
+  closeSuggestions();
+  const query=searchInput.value.trim();if(query.length<3)return;
+  const version=suggestionVersion;
+  suggestionTimer=setTimeout(async()=>{
+    suggestionController=new AbortController();
+    document.getElementById('suggestionStatus').textContent='Finding products...';suggestionsList.replaceChildren();
+    document.getElementById('searchAllSuggestions').textContent=`Search all retailers for "${query}"`;
+    suggestionsPanel.hidden=false;searchInput.setAttribute('aria-expanded','true');
+    try{
+      const data=await fetchSourceProducts(query,suggestionController.signal);
+      if(version!==suggestionVersion||searchInput.value.trim()!==query)return;
+      renderSuggestions(data.sources,query);
+      if(data.sources.length)showVendorResults(query,data,vendorSearchId);
+    }catch(error){
+      if(version!==suggestionVersion)return;
+      document.getElementById('suggestionStatus').textContent='Use Search to find products across more retailers.';
+    }
+  },400);
+}
+searchInput.addEventListener('keydown',event=>{
+  if(event.key==='Escape'){closeSuggestions();return;}
+  if(suggestionsPanel.hidden)return;
+  if(['ArrowDown','ArrowUp'].includes(event.key)&&suggestionProducts.length){
+    event.preventDefault();activeSuggestion=(activeSuggestion+(event.key==='ArrowDown'?1:-1)+suggestionProducts.length)%suggestionProducts.length;
+    [...suggestionsList.children].forEach((row,index)=>row.setAttribute('aria-selected',String(index===activeSuggestion)));
+    searchInput.setAttribute('aria-activedescendant','suggestion-'+activeSuggestion);
+    suggestionsList.children[activeSuggestion].scrollIntoView({block:'nearest'});
+  }else if(event.key==='Enter'&&activeSuggestion>=0){event.preventDefault();chooseSuggestion(suggestionProducts[activeSuggestion]);}
+  else if(event.key==='Tab')closeSuggestions();
+});
+document.addEventListener('click',event=>{if(!event.target.closest('.search-wrap'))closeSuggestions();});
+document.getElementById('searchAllSuggestions').addEventListener('click',submitProductSearch);
 async function requestAI(path, product, signal){
   let response;
   try {
@@ -45,6 +118,7 @@ function setSearchBusy(busy){
 function cancelVendorSearch(){vendorSearchId++;vendorController?.abort();setSearchBusy(false);}
 function submitProductSearch(){
   const query=searchInput.value.trim();
+  closeSuggestions();
   refreshCatalog();
   if(query)searchVendorListings(query);
   else searchInput.focus();
@@ -81,8 +155,10 @@ function createVendorImage(source, altText){
   image.loading='lazy';
   const caption=document.createElement('span');
   caption.textContent='Retailer product image';
+  image.referrerPolicy='no-referrer';
   image.addEventListener('error',()=>{
-    container.remove();
+    container.classList.add('vendor-image-unavailable');
+    const note=document.createElement('span');note.textContent='Seller photo not available';container.replaceChildren(note);
   });
   container.append(image,caption);
   return container;
@@ -112,7 +188,7 @@ function showVendorResults(query, data, searchId){
     const priceMatch=(source.excerpt || '').match(/\b(KES|KShs?|Ksh)\s*([\d,]+(?:\s*\.\s*\d{1,2})?)/i);
     const price=document.createElement('strong');
     price.className='vendor-result-price';
-    price.textContent=priceMatch ? `${priceMatch[1].toUpperCase()} ${priceMatch[2].replace(/\s+/g,'')}` : 'Check price at retailer';
+    price.textContent=Number.isFinite(source.price)&&source.currency==='KES' ? money(source.price) : priceMatch ? `${priceMatch[1].toUpperCase()} ${priceMatch[2].replace(/\s+/g,'')}` : 'Check price at retailer';
     const link=document.createElement('a');
     link.href=source.url;
     link.target='_blank';
@@ -151,7 +227,10 @@ async function searchVendorListings(query){
   );
   const product=matchingProduct || {name:query,category:query};
   try{
-    const data=await requestAI('/api/ai/offers',product,vendorController.signal);
+    let data;
+    try{data=await fetchSourceProducts(query,controller.signal);}catch(error){if(controller.signal.aborted)throw error;}
+    if(searchId!==vendorSearchId)return;
+    if(!data?.sources?.length)data=await requestAI('/api/ai/offers',product,controller.signal);
     showVendorResults(query,data,searchId);
   }catch(error){
     if(searchId !== vendorSearchId) return;
@@ -286,12 +365,12 @@ async function loadProducts(){
 loadProducts();
 function refreshCatalog(){cancelVendorSearch();vendorResults.hidden=true;grid.hidden=false;filterProducts(searchInput.value);}
 ['channelSelect','categorySelect','dealsOnly','maxPrice'].forEach(id=>document.getElementById(id).addEventListener('input',refreshCatalog));
-searchInput.addEventListener('input',refreshCatalog);
+searchInput.addEventListener('input',()=>{refreshCatalog();scheduleSuggestions();});
 document.getElementById('searchForm').addEventListener('submit',e=>{e.preventDefault();submitProductSearch();});
 document.getElementById('retailerSearch').addEventListener('click',submitProductSearch);
 document.querySelectorAll('[data-search]').forEach(b=>b.addEventListener('click',()=>{searchInput.value=b.dataset.search;submitProductSearch();}));
 document.getElementById('sortSelect').addEventListener('change',refreshCatalog);
-function resetFilters(){searchInput.value='';['channelSelect','categorySelect'].forEach(id=>document.getElementById(id).value='all');document.getElementById('maxPrice').value='';document.getElementById('dealsOnly').checked=false;savedOnly=false;document.getElementById('savedFilter').setAttribute('aria-pressed','false');refreshCatalog();}
+function resetFilters(){closeSuggestions();searchInput.value='';['channelSelect','categorySelect'].forEach(id=>document.getElementById(id).value='all');document.getElementById('maxPrice').value='';document.getElementById('dealsOnly').checked=false;savedOnly=false;document.getElementById('savedFilter').setAttribute('aria-pressed','false');refreshCatalog();}
 document.getElementById('clearSearch').addEventListener('click',resetFilters);
 document.getElementById('resetFilters').addEventListener('click',resetFilters);
 function toggleSaved(){savedOnly=!savedOnly;document.getElementById('savedFilter').setAttribute('aria-pressed',String(savedOnly));refreshCatalog();document.getElementById('products').scrollIntoView({behavior:'smooth'});}
