@@ -74,3 +74,11 @@ test('clearing input cancels suggestions and does not display an old response',a
  await expect(page.locator('#suggestionsPanel')).toBeHidden();await expect(input).toHaveAttribute('aria-expanded','false');
  await expect(page.locator('#vendorResults')).toBeHidden();
 });
+
+test('mobile suggestion menu fits within the viewport',async({page})=>{
+ await page.setViewportSize({width:390,height:844});
+ await page.route('**/api/search?**',route=>route.fulfill({json:{sources:offers.sources}}));
+ await page.goto('/');await page.locator('#searchInput').fill('Samsung');await page.locator('#searchSuggestions .suggestion-row').first().waitFor();
+ const size=await page.evaluate(()=>({content:document.documentElement.scrollWidth,viewport:innerWidth}));expect(size.content).toBeLessThanOrEqual(size.viewport);
+ const menu=await page.locator('#suggestionsPanel').boundingBox();expect(menu.x).toBeGreaterThanOrEqual(0);expect(menu.x+menu.width).toBeLessThanOrEqual(size.viewport);
+});

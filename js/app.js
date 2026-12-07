@@ -59,7 +59,7 @@ function renderSuggestions(sources,query){
     const row=document.createElement('button');row.type='button';row.className='suggestion-row';row.id='suggestion-'+index;row.setAttribute('role','option');row.setAttribute('aria-selected','false');row.tabIndex=-1;
     row.appendChild(createVendorImage({image:source.thumbnail||source.image},source.title));
     const details=document.createElement('span');const title=document.createElement('strong');title.textContent=source.title;
-    const seller=document.createElement('small');seller.textContent=(source.retailer||new URL(source.url).hostname)+(Number.isFinite(source.price)&&source.currency==='KES'?' ? '+money(source.price):'');
+    const seller=document.createElement('small');seller.textContent=(source.retailer||new URL(source.url).hostname)+(Number.isFinite(source.price)&&source.currency==='KES'?' - '+money(source.price):'');
     details.append(title,seller);row.appendChild(details);row.addEventListener('click',()=>chooseSuggestion(source));suggestionsList.appendChild(row);
   });
   suggestionsPanel.hidden=false;searchInput.setAttribute('aria-expanded','true');
