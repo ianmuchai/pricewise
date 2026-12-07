@@ -8,7 +8,9 @@
     "dev": "node server.js",
     "build": "node scripts/build.cjs",
     "preview": "npm run build && wrangler dev",
-    "deploy": "npm run build && wrangler deploy"
+    "deploy": "npm run build && wrangler deploy",
+    "build:pages": "node scripts/build-pages.cjs",
+    "deploy:pages": "npm run build:pages && wrangler pages deploy --cwd deployment/pages --project-name pricewise-ke --branch main --force"
   },
   "engines": {
     "node": ">=18"

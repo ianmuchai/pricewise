@@ -1,0 +1,11 @@
+{
+  "name": "pricewise-ke",
+  "pages_build_output_dir": "../../public-pages",
+  "compatibility_date": "2026-12-07",
+  "services": [
+    {
+      "binding": "PRICEWISE_API",
+      "service": "pricewise"
+    }
+  ]
+}
