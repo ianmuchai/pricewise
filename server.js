@@ -3,10 +3,10 @@ const fs = require('fs');
 const path = require('path');
 
 const PORT = Number(process.env.PORT || 8080);
-const root = __dirname;
+const root = typeof __dirname === 'string' ? __dirname : '/';
 const PUBLIC = new Set(['/', '/index.html', '/css/styles.css', '/js/app.js']);
 
-const envFile = path.join(__dirname, '.env');
+const envFile = path.join(root, '.env');
 if (require.main === module && fs.existsSync(envFile)) {
   const entries = fs.readFileSync(envFile, 'utf8').split(/\r?\n/);
   entries.forEach((entry, index) => {
