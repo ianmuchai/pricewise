@@ -34,7 +34,7 @@
         <div class="hero-tools">
           <form class="search" id="searchForm">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m16 16 4 4"/></svg>
-            <input id="searchInput" type="search" placeholder="What are you looking for?" aria-label="Search products" />
+            <input id="searchInput" type="search" placeholder="Search any product, e.g. Samsung Galaxy A16" maxlength="200" aria-label="Search products" />
             <button type="submit">Search</button>
           </form>
           <div class="popular"><span>Popular:</span><button data-search="headphones">Headphones</button><button data-search="coffee">Coffee maker</button><button data-search="watch">Smart watches</button></div>
@@ -72,7 +72,7 @@
         </div>
       </div>
       <div class="trust-row" aria-label="Catalog information"><span><strong>Kenyan</strong> retailer discovery</span><span><strong>Saved</strong> on this device</span><span><strong>Demo</strong> catalog prices</span></div>
-      <p class="catalog-note">Catalog prices, ratings and savings are sample data, not verified offers. Live retailer searches run only when you choose Search retailers.</p>
+      <p class="catalog-note">Catalog prices, ratings and savings are sample data, not verified offers. Search any product above to find retailer listings with AI. Filters below apply to the sample catalog.</p>
       <div class="discovery-tools">
         <label>Category<select id="categorySelect"><option value="all">All categories</option></select></label>
         <label>Maximum price (KES)<input id="maxPrice" type="number" min="0" step="1" placeholder="Any budget"></label>
@@ -97,8 +97,8 @@
     <section class="insight-band">
       <div class="insight-icon"><svg viewBox="0 0 24 24"><path d="M12 3 14.5 8.5 20 11l-5.5 2.5L12 19l-2.5-5.5L4 11l5.5-2.5L12 3Z"/></svg></div>
       <div><p class="kicker">SMARTER RECOMMENDATIONS</p><h2>We read between the ratings.</h2></div>
-      <p>We bring review sentiment, feature feedback, and price history together to help you find what is genuinely worth buying.</p>
-      <button id="aiDemoBtn">See how it works <span>→</span></button>
+      <p>Get AI buying advice using the supplied product details. Search retailer listings to check current offers.</p>
+      <button id="aiDemoBtn">Try AI buying advice <span>→</span></button>
     </section>
   </main>
 
@@ -110,6 +110,6 @@
   <div class="overlay" id="overlay"></div>
 
   <footer><a class="brand" href="#"><span class="brand-mark">✓</span><span>Pricewise</span></a><p>Compare smarter. Spend better across Kenya.</p><span>Demo comparison data · Prices may vary</span></footer>
-  <script src="js/app.js"></script>
+  <script src="js/app.js?v=20261207-search2"></script>
 </body>
 </html>

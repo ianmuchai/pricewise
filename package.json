@@ -10,12 +10,14 @@
     "preview": "npm run build && wrangler dev",
     "deploy": "npm run build && wrangler deploy",
     "build:pages": "node scripts/build-pages.cjs",
-    "deploy:pages": "npm run build:pages && wrangler pages deploy --cwd deployment/pages --project-name pricewise-ke --branch main --force"
+    "deploy:pages": "npm run build:pages && wrangler pages deploy --cwd deployment/pages --project-name pricewise-ke --branch main --force",
+    "test": "node --test tests/ai-api.node.cjs && playwright test"
   },
   "engines": {
     "node": ">=18"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "wrangler": "^4.171.0"
   }
 }

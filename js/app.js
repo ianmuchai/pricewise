@@ -23,6 +23,33 @@ function updateTray(){document.getElementById('compareTray').hidden=!selected.si
 function openDrawer(){lastFocus=document.activeElement;const drawer=document.getElementById('compareDrawer');drawer.inert=false;drawer.classList.add('open');drawer.setAttribute('aria-hidden','false');document.getElementById('overlay').classList.add('show');document.body.style.overflow='hidden';document.getElementById('closeDrawer').focus();}
 let visibleProducts = [...products];
 let vendorSearchId = 0;
+let vendorController;
+async function requestAI(path, product, signal){
+  let response;
+  try {
+    response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({product}),signal:signal || AbortSignal.timeout(65000)});
+  } catch(error) {
+    if(error.name==='AbortError' || error.name==='TimeoutError') throw new Error('The search took too long. Please try again with a specific product name.');
+    throw new Error('Unable to connect. Check your connection and try again.');
+  }
+  let data;
+  try{data=await response.json();}catch{throw new Error('The service returned an unexpected response. Please try again.');}
+  if(!response.ok)throw new Error(data.error || 'The service is temporarily unavailable. Please try again.');
+  return data;
+}
+function setSearchBusy(busy){
+  vendorResults.setAttribute('aria-busy',String(busy));
+  document.querySelector('#searchForm button').textContent=busy?'Searching?':'Search';
+  document.getElementById('retailerSearch').textContent=busy?'Searching?':'Search retailers';
+}
+function cancelVendorSearch(){vendorSearchId++;vendorController?.abort();setSearchBusy(false);}
+function submitProductSearch(){
+  const query=searchInput.value.trim();
+  refreshCatalog();
+  if(query)searchVendorListings(query);
+  else searchInput.focus();
+  document.getElementById('products').scrollIntoView({behavior:'smooth'});
+}
 
 function money(value){return new Intl.NumberFormat('en-KE',{style:'currency',currency:'KES',maximumFractionDigits:0}).format(value)}
 
@@ -71,6 +98,7 @@ function showVendorResults(query, data, searchId){
   const summaryDetails=document.getElementById('vendorAiSummary');
   summary.textContent=data.summary || '';
   summaryDetails.hidden=!summary.textContent;
+  summaryDetails.open=true;
   if(!sources.length){
     status.textContent=data.summary || 'No retailer listings with source pages were found. Try a more specific product name.';
     vendorResults.hidden = false;
@@ -108,15 +136,21 @@ function showVendorResults(query, data, searchId){
 }
 
 async function searchVendorListings(query){
+  vendorController?.abort();
+  vendorController=new AbortController();
+  const controller=vendorController;
   const searchId=++vendorSearchId;
+  const timeout=setTimeout(()=>controller.abort(),65000);
+  setSearchBusy(true);
   vendorResults.hidden=false;
   vendorResultsGrid.replaceChildren();
   document.getElementById('vendorResultsTitle').textContent=`Retailer offers for “${query}”`;
   document.getElementById('vendorResultsCount').textContent='';
-  document.getElementById('vendorResultsStatus').textContent='Searching retailer pages for current listings and prices...';
+  document.getElementById('vendorResultsStatus').textContent='Searching Kenyan retailers with AI. This can take up to a minute?';
   document.getElementById('vendorAiSummary').hidden=true;
   document.getElementById('vendorResultsSummary').textContent='';
-  grid.hidden=false;
+  grid.hidden=true;
+  emptyState.hidden=true;
   const normalizedQuery=query.toLowerCase();
   const matchingProduct=products.find(product=>
     `${product.name} ${product.category}`.toLowerCase().includes(normalizedQuery) ||
@@ -124,9 +158,7 @@ async function searchVendorListings(query){
   );
   const product=matchingProduct || {name:query,category:query};
   try{
-    const response=await fetch('/api/ai/offers',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({product})});
-    const data=await response.json();
-    if(!response.ok) throw new Error(data.error || 'Vendor search could not be completed.');
+    const data=await requestAI('/api/ai/offers',product,vendorController.signal);
     showVendorResults(query,data,searchId);
   }catch(error){
     if(searchId !== vendorSearchId) return;
@@ -137,6 +169,10 @@ async function searchVendorListings(query){
     document.getElementById('vendorResultsSummary').textContent='';
     document.getElementById('vendorResultsStatus').textContent=error.message || 'Vendor search could not be completed. Please try again.';
     grid.hidden=false;
+    emptyState.hidden=visibleProducts.length!==0;
+  }finally{
+    clearTimeout(timeout);
+    if(searchId===vendorSearchId)setSearchBusy(false);
   }
 }
 
@@ -161,18 +197,20 @@ function sortProducts(type){
 
 function openComparison(id){
   const p=products.find(item=>item.id===Number(id));
+  if(!p)return;
   document.getElementById('drawerTitle').textContent='Worth it?';
   document.getElementById('drawerContent').innerHTML=`
     <div class="ai-hero"><img src="${p.image}" alt=""><div><div class="retailer">BEST OFFER · ${p.store}</div><h3>${p.name}</h3><div class="rating"><span class="stars">★★★★★</span><strong>${p.rating}</strong></div><div><span class="price">${money(p.price)}</span><span class="old-price">${money(p.oldPrice)}</span></div></div></div>
     <div class="sentiment"><div><strong>${p.sentiment}</strong><span>sample review sentiment</span></div><div><strong>${p.savings}%</strong><span>below list price</span></div><div><strong>${p.rating}/5</strong><span>sample rating</span></div></div>
     <div class="analysis-box vendor-search"><h3>More vendors &amp; current prices</h3><p>Search the web for retailer offers for this product. Prices and stock can change; confirm them with the retailer.</p><button class="compare-btn" id="findVendorOffers">Find vendor offers online</button><p class="search-note">AI web search may incur OpenRouter charges.</p><div id="vendorOfferResults" aria-live="polite"></div></div>
-    <div class="analysis-box"><h3>Buying summary</h3><p id="aiSummary">${p.name.includes('Sony')?'Owners consistently praise its quiet commute experience and long battery life. This is an excellent choice for Kenyan commuters, especially at the current price.':p.sentiment+' of reviewers describe this product favorably, with especially strong feedback around its core performance and everyday usability. It is a strong match if that matters more to you than premium extras.'}</p></div>
-    <button class="compare-btn" id="generateAiSummary">Refresh product insights</button>
+    <div class="analysis-box"><h3>AI buying advice</h3><p id="aiSummary" aria-live="polite">Preparing advice?</p></div>
+    <button class="compare-btn" id="generateAiSummary">Generate AI advice</button>
     <div class="analysis-box"><h3>What buyers love</h3><ul>${p.pros.map(x=>`<li>${x}</li>`).join('')}</ul></div>
     <div class="analysis-box"><h3>Things to consider</h3><ul>${p.cons.map(x=>`<li>${x}</li>`).join('')}</ul></div>`;
   openDrawer();
   document.getElementById('generateAiSummary').addEventListener('click',()=>generateAiSummary(p));
   document.getElementById('findVendorOffers').addEventListener('click',()=>findVendorOffers(p));
+  generateAiSummary(p);
 
 }
 
@@ -184,9 +222,7 @@ async function findVendorOffers(product){
   button.textContent='Searching retailer pages...';
   results.textContent='Searching for current vendor listings and prices...';
   try{
-    const response=await fetch('/api/ai/offers',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({product})});
-    const data=await response.json();
-    if(!response.ok) throw new Error(data.error || 'Vendor search could not be completed.');
+    const data=await requestAI('/api/ai/offers',product);
     results.replaceChildren();
     const summary=document.createElement('p');
     summary.className='vendor-summary';
@@ -234,9 +270,7 @@ async function generateAiSummary(product){
   button.textContent = 'Analyzing...';
   summary.textContent = 'Preparing your Kenyan-market product insights...';
   try {
-    const response = await fetch('/api/ai/summary', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({product})});
-    const data = await response.json();
-    if(!response.ok) throw new Error(data.error || 'Product insights could not be generated.');
+    const data=await requestAI('/api/ai/summary',product);
     summary.textContent = data.summary || 'No product insights were returned. Please try again.';
   } catch(error) {
     summary.textContent = error.message || 'Product insights are temporarily unavailable. Please try again later.';
@@ -263,15 +297,15 @@ function setupCatalog(){
 }
 setupCatalog();
 async function loadProducts(){
- try{const response=await fetch('/api/products');if(!response.ok)throw new Error('Catalog unavailable');const data=await response.json();if(!Array.isArray(data.products))throw new Error('Invalid catalog');products=data.products;setupCatalog();}catch(error){document.getElementById('resultCount').textContent+=' ? Offline sample catalog';}
+ try{const response=await fetch('/api/products');if(!response.ok)throw new Error('Catalog unavailable');const data=await response.json();if(!Array.isArray(data.products))throw new Error('Invalid catalog');products=data.products;setupCatalog();if(!vendorResults.hidden){grid.hidden=true;emptyState.hidden=true;}}catch(error){document.getElementById('resultCount').textContent+=' ? Offline sample catalog';}
 }
 loadProducts();
-function refreshCatalog(){vendorSearchId++;vendorResults.hidden=true;grid.hidden=false;filterProducts(searchInput.value);}
+function refreshCatalog(){cancelVendorSearch();vendorResults.hidden=true;grid.hidden=false;filterProducts(searchInput.value);}
 ['channelSelect','categorySelect','dealsOnly','maxPrice'].forEach(id=>document.getElementById(id).addEventListener('input',refreshCatalog));
 searchInput.addEventListener('input',refreshCatalog);
-document.getElementById('searchForm').addEventListener('submit',e=>{e.preventDefault();refreshCatalog();document.getElementById('products').scrollIntoView({behavior:'smooth'});});
-document.getElementById('retailerSearch').addEventListener('click',()=>{if(!searchInput.value.trim()){searchInput.focus();return;}searchVendorListings(searchInput.value.trim());});
-document.querySelectorAll('[data-search]').forEach(b=>b.addEventListener('click',()=>{searchInput.value=b.dataset.search;refreshCatalog();document.getElementById('products').scrollIntoView({behavior:'smooth'});}));
+document.getElementById('searchForm').addEventListener('submit',e=>{e.preventDefault();submitProductSearch();});
+document.getElementById('retailerSearch').addEventListener('click',submitProductSearch);
+document.querySelectorAll('[data-search]').forEach(b=>b.addEventListener('click',()=>{searchInput.value=b.dataset.search;submitProductSearch();}));
 document.getElementById('sortSelect').addEventListener('change',refreshCatalog);
 function resetFilters(){searchInput.value='';['channelSelect','categorySelect'].forEach(id=>document.getElementById(id).value='all');document.getElementById('maxPrice').value='';document.getElementById('dealsOnly').checked=false;savedOnly=false;document.getElementById('savedFilter').setAttribute('aria-pressed','false');refreshCatalog();}
 document.getElementById('clearSearch').addEventListener('click',resetFilters);

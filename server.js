@@ -37,6 +37,12 @@ function json(res, status, body){
   res.writeHead(status, {'Content-Type':'application/json; charset=utf-8', 'Cache-Control':'no-store'});
   res.end(JSON.stringify(body));
 }
+function aiFailure(res, status){
+  if(status===401 || status===403) return json(res,503,{error:'AI access is unavailable. The site administrator needs to check the AI service configuration.'});
+  if(status===402) return json(res,503,{error:'AI search is unavailable because the service has reached its spending limit. Please try again later.'});
+  if(status===429) return json(res,429,{error:'AI is busy with too many requests. Please wait a moment and try again.'});
+  return json(res,502,{error:'The AI service is temporarily unavailable. Please try again.'});
+}
 function readBody(req){return new Promise((resolve,reject)=>{let data='';req.on('data',chunk=>{data+=chunk;if(data.length>1e6)req.destroy();});req.on('end',()=>resolve(data));req.on('error',reject);});}
 
 const retailerImageDomains = [
@@ -162,7 +168,7 @@ const server = http.createServer(async (req,res)=>{
   }
   if(req.method === 'POST' && url.pathname === '/api/ai/offers'){
     const apiKey=process.env.OPENROUTER_API_KEY;
-    if(!apiKey) return json(res,503,{error:'OpenRouter is not configured. Add OPENROUTER_API_KEY to .env and restart the app.'});
+    if(!apiKey) return json(res,503,{error:'AI service is not configured. Please try again later.'});
     let body;
     try{
       body=JSON.parse(await readBody(req));
@@ -175,6 +181,7 @@ const server = http.createServer(async (req,res)=>{
     try{
       const response=await fetch('https://openrouter.ai/api/v1/chat/completions',{
         method:'POST',
+        signal:AbortSignal.timeout(55000),
         headers:{
           'Content-Type':'application/json',
           'Authorization':'Bearer ' + apiKey,
@@ -193,12 +200,13 @@ const server = http.createServer(async (req,res)=>{
             {role:'system',content:'You compare shopping offers in Kenya using web search. Search the supplied Kenyan supermarkets and retailers. Report only offers and prices explicitly present in search results. Never invent vendors, prices, stock, delivery, product equivalence, or images. Distinguish exact product matches from similar brands, sizes, or variants. Cover as many different relevant retailers as results support, not multiple duplicate category pages from one retailer. If fewer than three unique sellers are found, say so plainly. Keep the summary concise and refer to sources by their titles.'},
             {role:'user',content:'Search across Kenyan supermarkets and vendors including Carrefour Kenya, Quickmart, Naivas, Jumia, Kilimall, Greenspoon, Healthwise, Edgex, UrbanMall, Hotpoint and Avechi. Find seller product pages for: ' + JSON.stringify(body.product) + '. Prefer a spread of different sellers and exact same brand/size/variant; clearly label alternatives. Include KES prices only when explicitly shown in a seller result.'}
           ],
+          max_tokens:1800,
           temperature:0.2
         })
       });
       if(!response.ok){
         console.error('OpenRouter web search failed with status ' + response.status);
-        return json(res,502,{error:'Vendor search could not be completed. Check your OpenRouter key, model, and account credits.'});
+        return aiFailure(res,response.status);
       }
       const data=await response.json();
       const message=data.choices?.[0]?.message;
@@ -231,12 +239,13 @@ const server = http.createServer(async (req,res)=>{
       return json(res,200,{summary:typeof message?.content==='string' ? message.content : '',sources});
     }catch(error){
       console.error('OpenRouter web search failed:',error.message);
+      if(error.name==='TimeoutError' || error.name==='AbortError')return json(res,504,{error:'Retailer search took too long. Please try again with a specific product name.'});
       return json(res,502,{error:'Vendor search could not be completed. Check your connection and try again.'});
     }
   }
   if(req.method === 'POST' && url.pathname === '/api/ai/summary'){
     const apiKey=process.env.OPENROUTER_API_KEY;
-    if(!apiKey) return json(res,503,{error:'OpenRouter is not configured. Add OPENROUTER_API_KEY to .env and restart the app.'});
+    if(!apiKey) return json(res,503,{error:'AI service is not configured. Please try again later.'});
     let body;
     try{
       body=JSON.parse(await readBody(req));
@@ -249,6 +258,7 @@ const server = http.createServer(async (req,res)=>{
     try{
       const response=await fetch('https://openrouter.ai/api/v1/chat/completions',{
         method:'POST',
+        signal:AbortSignal.timeout(55000),
         headers:{
           'Content-Type':'application/json',
           'Authorization':'Bearer ' + apiKey,
@@ -258,20 +268,22 @@ const server = http.createServer(async (req,res)=>{
         body:JSON.stringify({
           model:process.env.OPENROUTER_MODEL || 'openai/gpt-4o-mini',
           messages:[
-            {role:'system',content:'You are a Kenya shopping advisor. Give three concise paragraphs. Be accurate and never claim live prices, stock, or delivery unless supplied.'},
+            {role:'system',content:'You are a Kenya shopping advisor. Give three concise paragraphs. The supplied catalog prices and review statistics are sample data, not verified reviews or offers. Explicitly describe them as sample data. Do not invent review consensus, price history, stock, warranties, or delivery. Distinguish general product advice from supplied facts. Recommend confirming current details with the retailer.'},
             {role:'user',content:'Analyze this Kenyan-market product and its supplied reviews: ' + JSON.stringify(body.product) + '. Cover value, review sentiment, and Kenyan buyer advice.'}
           ],
+          max_tokens:600,
           temperature:0.4
         })
       });
       if(!response.ok){
         console.error('OpenRouter request failed with status ' + response.status);
-        return json(res,502,{error:'Product insights could not be generated. Check your OpenRouter key, model, and account credits.'});
+        return aiFailure(res,response.status);
       }
       const data=await response.json();
       return json(res,200,{summary:data.choices?.[0]?.message?.content || ''});
     }catch(error){
       console.error('OpenRouter request failed:',error.message);
+      if(error.name==='TimeoutError' || error.name==='AbortError')return json(res,504,{error:'AI advice took too long. Please try again.'});
       return json(res,502,{error:'Product insights could not be generated. Check your connection and try again.'});
     }
   }
