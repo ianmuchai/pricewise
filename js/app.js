@@ -2,6 +2,7 @@ const searchInput=document.getElementById('searchInput');
 const vendorResults=document.getElementById('vendorResults');
 const vendorResultsGrid=document.getElementById('vendorResultsGrid');
 const emptyState=document.getElementById('emptyState');
+let similarController,similarVersion=0;
 let vendorSearchId=0,vendorController,currentSources=[],currentQuery='',savedOnly=false,lastFocus=null;
 const selected=new Set(),knownSources=new Map();
 let savedProducts=[];
@@ -18,7 +19,7 @@ function sellerName(source){return source.retailer||new URL(source.url).hostname
 function node(tag,text,className){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(className)el.className=className;return el;}
 function saveProducts(){try{localStorage.setItem('pricewise-retailer-products',JSON.stringify(savedProducts));}catch{}document.getElementById('watchCount').textContent=savedProducts.length;}
 function openDrawer(){lastFocus=document.activeElement;const drawer=document.getElementById('compareDrawer');drawer.inert=false;drawer.classList.add('open');drawer.setAttribute('aria-hidden','false');document.getElementById('overlay').classList.add('show');document.body.style.overflow='hidden';document.getElementById('closeDrawer').focus();}
-function closeComparison(){const drawer=document.getElementById('compareDrawer');drawer.classList.remove('open');drawer.setAttribute('aria-hidden','true');drawer.inert=true;document.getElementById('overlay').classList.remove('show');document.body.style.overflow='';if(lastFocus?.isConnected)lastFocus.focus();}
+function closeComparison(){similarVersion++;similarController?.abort();const drawer=document.getElementById('compareDrawer');drawer.classList.remove('open');drawer.setAttribute('aria-hidden','true');drawer.inert=true;document.getElementById('overlay').classList.remove('show');document.body.style.overflow='';if(lastFocus?.isConnected)lastFocus.focus();}
 const sourceSearchCache=new Map();
 let suggestionTimer, suggestionController, suggestionVersion=0, activeSuggestion=-1;
 let suggestionProducts=[];
@@ -176,7 +177,9 @@ function renderSourceResults(){
  items.forEach(source=>{
   knownSources.set(source.url,source);
   const card=node('article',undefined,'vendor-result-card');card.dataset.productUrl=source.url;
-  card.append(createVendorImage(source,source.title),node('h4',source.title),node('p',sellerName(source),'retailer'));
+  const imageButton=node('button',undefined,'product-image-button');imageButton.type='button';imageButton.setAttribute('aria-label','View details for '+source.title);imageButton.append(createVendorImage(source,source.title));imageButton.addEventListener('click',()=>openProduct(source));
+  const heading=node('h4'),titleButton=node('button',source.title,'product-title');titleButton.addEventListener('click',()=>openProduct(source));heading.append(titleButton);
+  card.append(imageButton,heading,node('p',sellerName(source),'retailer'));
   const price=sourcePrice(source),rating=sourceRating(source);
   card.append(node('strong',price===null?'Check price at retailer':money(price),'vendor-result-price'));
   card.append(node('p',rating===null?'Not rated by retailer':`${rating}/5 - ${source.reviewCount} customer reviews`,'source-rating'));
@@ -187,11 +190,61 @@ function renderSourceResults(){
   checkbox.addEventListener('change',()=>{if(checkbox.checked&&selected.size>=3){checkbox.checked=false;document.getElementById('resultCount').textContent='Compare up to 3 products. Remove one to add another.';return;}checkbox.checked?selected.add(source.url):selected.delete(source.url);updateTray();});
   compareLabel.append(checkbox,document.createTextNode('Add to comparison'));
   const advice=node('button','View product advice','compare-btn');advice.addEventListener('click',()=>openAdvice(source));
-  card.append(save,compareLabel,advice);vendorResultsGrid.append(card);
+  const similar=node('button','Compare similar products','compare-btn');similar.addEventListener('click',()=>openProduct(source,true));
+  card.append(save,compareLabel,similar,advice);vendorResultsGrid.append(card);
  });
  emptyState.hidden=items.length>0;
 }
 function updateTray(){document.getElementById('compareTray').hidden=!selected.size;document.getElementById('compareCount').textContent=`${selected.size} of 3 selected`;document.getElementById('compareSelected').disabled=selected.size<2;}
+function similarQuery(source){
+ const title=source.title.toLowerCase();
+ for(const [pattern,query] of [[/brown rice/,'brown rice'],[/\brice\b/,'rice'],[/headphone/,'headphones'],[/earbud|earphone/,'earbuds'],[/samsung.*galaxy/,'Samsung Galaxy'],[/iphone/,'iPhone'],[/laptop|macbook/,'laptop'],[/smartwatch|apple watch/,'watch'],[/speaker/,'speaker'],[/coffee.*maker/,'coffee maker']])if(pattern.test(title))return query;
+ return source.title.replace(/[^\p{L}\p{N}\s]/gu,' ').trim().split(/\s+/).slice(0,2).join(' ');
+}
+function comparisonTable(items){
+ const wrap=node('div',undefined,'table-scroll'),table=node('table'),head=node('thead'),header=node('tr');header.append(node('th','Feature'));items.forEach(source=>header.append(node('th',source.title)));head.append(header);table.append(head);
+ const body=node('tbody');
+ for(const [label,value] of [['Price',s=>sourcePrice(s)===null?'Not provided':money(sourcePrice(s))],['Retailer',sellerName],['Customer rating',s=>sourceRating(s)===null?'Not rated':sourceRating(s)+'/5'],['Reviews',s=>s.reviewCount||'Not provided']]){const row=node('tr');row.append(node('th',label));items.forEach(source=>row.append(node('td',value(source))));body.append(row);}
+ const links=node('tr');links.append(node('th','Source'));items.forEach(source=>{const cell=node('td'),link=node('a','View retailer');link.href=source.url;link.target='_blank';link.rel='noopener noreferrer';cell.append(link);links.append(cell);});body.append(links);table.append(body);wrap.append(table);return wrap;
+}
+function openProduct(source,findSimilar=false){
+ similarVersion++;similarController?.abort();
+ document.getElementById('drawerTitle').textContent=source.title;
+ const content=document.getElementById('drawerContent');content.replaceChildren(createVendorImage(source,source.title));
+ content.append(node('p',sellerName(source)),node('strong',sourcePrice(source)===null?'Check price at retailer':money(sourcePrice(source)),'vendor-result-price'),node('p',sourceRating(source)===null?'Customer rating not provided by retailer':`${sourceRating(source)}/5 from ${source.reviewCount} customer reviews`));
+ const retailerLink=node('a','View retailer listing');retailerLink.href=source.url;retailerLink.target='_blank';retailerLink.rel='noopener noreferrer';content.append(retailerLink);
+ const start=node('button','Compare similar products','compare-btn');start.id='findSimilar';
+ const area=node('section');area.id='similarProducts';area.hidden=true;content.append(start,area);openDrawer();
+ start.addEventListener('click',()=>loadSimilar(source,area,start));if(findSimilar)loadSimilar(source,area,start);
+}
+async function loadSimilar(source,area,start,queryOverride){
+ similarController?.abort();similarController=new AbortController();const controller=similarController,version=++similarVersion;
+ const query=queryOverride||similarQuery(source);area.hidden=false;area.replaceChildren();start.disabled=true;
+ const form=node('form',undefined,'similar-search'),label=node('label','Find alternatives'),input=node('input');input.value=query;input.required=true;input.maxLength=120;input.setAttribute('aria-label','Find similar products');label.append(input);const submit=node('button','Find','compare-btn');submit.type='submit';form.append(label,submit);area.append(form);
+ form.addEventListener('submit',event=>{event.preventDefault();if(input.value.trim().length>=3)loadSimilar(source,area,start,input.value.trim());});
+ const status=node('p','Finding similar products...');status.setAttribute('role','status');area.append(status);
+ try{
+  const data=await fetchSourceProducts(query,controller.signal);if(version!==similarVersion)return;
+  const alternatives=data.sources.filter(validSource).filter(item=>item.url!==source.url);
+  status.textContent=alternatives.length?'Choose up to two alternatives to compare with your selected product.':'No alternatives found. Try a different product type above.';
+  area.append(node('p','Customer ratings reflect retailer reviews, not an independent quality assessment. Check model, size and warranty before buying.','catalog-note'));
+  const controls=node('label','Rank alternatives'),sort=node('select');sort.setAttribute('aria-label','Rank similar products');sort.append(new Option('Price: low to high','price'),new Option('Highest customer rating','rating'));controls.append(sort);area.append(controls);
+  const candidates=node('div',undefined,'similar-candidates'),tableArea=node('div');area.append(candidates,tableArea);
+  const chosen=new Map([[source.url,source]]);
+  const renderTable=()=>{tableArea.replaceChildren();if(chosen.size>1)tableArea.append(comparisonTable([...chosen.values()]));};
+  const renderChoices=()=>{
+   const sorted=[...alternatives].sort((a,b)=>{const x=sort.value==='rating'?sourceRating(a):sourcePrice(a),y=sort.value==='rating'?sourceRating(b):sourcePrice(b);return x===null?y===null?0:1:y===null?-1:sort.value==='rating'?y-x:x-y;});
+   candidates.replaceChildren();sorted.forEach(item=>{
+    const row=node('label',undefined,'similar-choice'),checkbox=node('input');checkbox.type='checkbox';checkbox.checked=chosen.has(item.url);checkbox.setAttribute('aria-label','Compare '+item.title);
+    checkbox.addEventListener('change',()=>{if(checkbox.checked&&chosen.size>=3){checkbox.checked=false;status.textContent='Remove an alternative before adding another. You can compare three products at a time.';return;}checkbox.checked?chosen.set(item.url,item):chosen.delete(item.url);renderTable();});
+    const details=node('span');details.append(node('strong',item.title),node('small',`${sellerName(item)} - ${sourcePrice(item)===null?'Price not provided':money(sourcePrice(item))} - ${sourceRating(item)===null?'Not rated':sourceRating(item)+'/5'}`));
+    row.append(checkbox,createVendorImage(item,item.title),details);candidates.append(row);
+   });
+  };
+  sort.addEventListener('change',renderChoices);renderChoices();
+ }catch(error){if(version===similarVersion)status.textContent='Similar products could not be loaded. Try another product type above.';}
+ finally{if(version===similarVersion)start.disabled=false;}
+}
 function openAdvice(source){
  document.getElementById('drawerTitle').textContent=source.title;
  const content=document.getElementById('drawerContent');content.replaceChildren(createVendorImage(source,source.title));
@@ -228,7 +281,7 @@ document.getElementById('compareSelected').addEventListener('click',()=>{
  const wrap=node('div',undefined,'table-scroll'),table=node('table'),head=node('thead'),row=node('tr');row.append(node('th','Feature'));items.forEach(source=>row.append(node('th',source.title)));head.append(row);table.append(head);
  const body=node('tbody');for(const [label,value] of [['Price',s=>sourcePrice(s)===null?'Not provided':money(sourcePrice(s))],['Retailer',sellerName],['Customer rating',s=>sourceRating(s)===null?'Not rated':sourceRating(s)+'/5'],['Reviews',s=>s.reviewCount||'Not provided']]){const tr=node('tr');tr.append(node('th',label));items.forEach(source=>tr.append(node('td',value(source))));body.append(tr);}table.append(body);wrap.append(table);content.append(wrap);openDrawer();
 });
-document.getElementById('compareDrawer').addEventListener('keydown',event=>{if(event.key!=='Tab')return;const els=[...event.currentTarget.querySelectorAll('button,a[href],input')].filter(el=>!el.disabled);const first=els[0],last=els[els.length-1];if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}});
+document.getElementById('compareDrawer').addEventListener('keydown',event=>{if(event.key!=='Tab')return;const els=[...event.currentTarget.querySelectorAll('button,a[href],input,select')].filter(el=>!el.disabled);const first=els[0],last=els[els.length-1];if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}});
 saveProducts();loadProducts();
 async function searchVendorListings(query){
   vendorController?.abort();

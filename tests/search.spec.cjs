@@ -110,3 +110,33 @@ test('saves and compares real source products',async({page})=>{
  await expect(page.locator('#drawerContent')).toContainText('Second retailer product');await expect(page.locator('#drawerContent')).toContainText('Customer rating');
  await page.locator('#closeDrawer').click();await page.reload();await page.locator('#watchlistBtn').click();await expect(page.locator('.vendor-result-card')).toHaveCount(1);
 });
+
+test('homepage product opens similar alternatives and compares price and ratings',async({page})=>{
+ const base={title:'Samsung Galaxy A16',url:'https://avechi.co.ke/product/a16',price:20000,currency:'KES',rating:4.2,reviewCount:20};
+ const alternatives=[base,{...base,title:'Samsung Galaxy A26',url:'https://avechi.co.ke/product/a26',price:30000,rating:4.8,reviewCount:12},{...base,title:'Samsung Galaxy A06',url:'https://avechi.co.ke/product/a06',price:15000,rating:null,reviewCount:0}];
+ await page.route('**/api/products',route=>route.fulfill({json:{sources:[base]}}));
+ await page.route('**/api/search?**',route=>route.fulfill({json:{sources:alternatives}}));
+ await page.goto('/');await page.getByRole('button',{name:'Samsung Galaxy A16',exact:true}).click();
+ await expect(page.locator('#drawerTitle')).toHaveText(base.title);await page.locator('#findSimilar').click();
+ await expect(page.locator('.similar-choice')).toHaveCount(2);
+ await expect(page.locator('.similar-choice strong').first()).toHaveText('Samsung Galaxy A06');
+ await page.getByRole('checkbox',{name:'Compare Samsung Galaxy A26',exact:true}).check();
+ await expect(page.locator('#similarProducts table')).toContainText('Samsung Galaxy A16');
+ await expect(page.locator('#similarProducts table')).toContainText('Samsung Galaxy A26');
+ await expect(page.locator('#similarProducts table')).toContainText('30,000');
+ await expect(page.locator('#similarProducts table')).toContainText('4.8/5');
+ await page.getByRole('combobox',{name:'Rank similar products'}).selectOption('rating');
+ await expect(page.locator('.similar-choice strong').first()).toHaveText('Samsung Galaxy A26');
+ await expect(page.getByRole('checkbox',{name:'Compare Samsung Galaxy A26',exact:true})).toBeChecked();
+ await page.getByRole('checkbox',{name:'Compare Samsung Galaxy A06',exact:true}).check();
+ await expect(page.locator('#similarProducts table')).toContainText('Not rated');
+});
+test('similar comparison supports no matches and retry with edited product type',async({page})=>{
+ let requests=0;
+ await page.route('**/api/search?**',route=>{requests++;return route.fulfill({json:{sources:[]}});});
+ await page.goto('/');await page.getByRole('button',{name:'Compare similar products',exact:true}).first().click();
+ await expect(page.locator('#similarProducts')).toContainText('No alternatives found');
+ await page.getByRole('textbox',{name:'Find similar products'}).fill('headphones');
+ await page.locator('.similar-search').getByRole('button',{name:'Find',exact:true}).click();
+ await expect.poll(()=>requests).toBe(2);await expect(page.locator('#findSimilar')).toBeEnabled();
+});
